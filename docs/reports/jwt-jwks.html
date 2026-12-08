@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WalletFlow — JWT RS256 &amp; JWKS: cách triển khai</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --ink:#111827; --muted:#5b6472;
+    --line:#dfe3e8; --accent:#1d4ed8; --accent-soft:#eef2ff;
+    --warn:#b45309; --warn-soft:#fffbeb; --danger:#b91c1c; --danger-soft:#fef2f2;
+    --ok:#047857; --ok-soft:#ecfdf5;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans",Arial,sans-serif;
+  }
+  .wrap{max-width:1040px;margin:0 auto;padding:40px 24px 96px}
+  header.hero{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:28px 32px;margin-bottom:28px;
+  }
+  header.hero h1{margin:0 0 6px;font-size:27px;letter-spacing:-.4px}
+  header.hero p.sub{margin:0;color:var(--muted)}
+  .meta{margin-top:16px;display:flex;flex-wrap:wrap;gap:8px}
+  .chip{
+    font:12px/1 var(--mono);background:var(--accent-soft);color:var(--accent);
+    border:1px solid #c7d2fe;border-radius:999px;padding:6px 11px;
+  }
+  nav.toc{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:18px 24px;margin-bottom:32px;
+  }
+  nav.toc h2{margin:0 0 10px;font-size:13px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted)}
+  nav.toc ol{margin:0;padding-left:20px;columns:2;column-gap:32px}
+  nav.toc li{margin:3px 0;break-inside:avoid}
+  nav.toc a{color:var(--ink);text-decoration:none;border-bottom:1px solid transparent}
+  nav.toc a:hover{border-bottom-color:var(--accent);color:var(--accent)}
+
+  section{
+    background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:26px 32px;margin-bottom:22px;
+  }
+  section > h2{
+    margin:0 0 4px;font-size:20px;letter-spacing:-.2px;
+    display:flex;align-items:baseline;gap:10px;
+  }
+  section > h2 .num{
+    font:13px/1 var(--mono);color:var(--accent);background:var(--accent-soft);
+    border-radius:6px;padding:5px 8px;flex:none;
+  }
+  h3{margin:26px 0 8px;font-size:15.5px}
+  p{margin:10px 0}
+  code{font-family:var(--mono);font-size:.88em;background:#f1f3f6;border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+  pre{
+    background:#0f172a;color:#e2e8f0;border-radius:10px;padding:16px 18px;
+    overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.6;
+  }
+  pre .c{color:#94a3b8}
+  pre .k{color:#7dd3fc}
+  pre .s{color:#86efac}
+  table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+  th{background:#f8fafc;font-weight:600}
+  td code{background:transparent;border:none;padding:0}
+  .note,.warn,.danger,.ok{
+    border-left:3px solid;border-radius:0 8px 8px 0;padding:12px 16px;margin:16px 0;font-size:14.2px;
+  }
+  .note{border-color:var(--accent);background:var(--accent-soft)}
+  .warn{border-color:var(--warn);background:var(--warn-soft)}
+  .danger{border-color:var(--danger);background:var(--danger-soft)}
+  .ok{border-color:var(--ok);background:var(--ok-soft)}
+  .note b,.warn b,.danger b,.ok b{display:block;margin-bottom:3px}
+  figure{margin:22px 0;border:1px solid var(--line);border-radius:12px;background:#fcfcfd;padding:14px 10px 6px}
+  figure svg{display:block;width:100%;height:auto}
+  figcaption{font-size:12.8px;color:var(--muted);padding:8px 12px 6px;text-align:center}
+  .src{font:12px/1.5 var(--mono);color:var(--muted)}
+  .src a{color:var(--muted)}
+  ul.tight{margin:8px 0;padding-left:22px}
+  ul.tight li{margin:5px 0}
+  .tokenbox{display:flex;flex-wrap:wrap;gap:0;font-family:var(--mono);font-size:12.5px;
+    background:#0f172a;border-radius:10px;padding:14px 16px;word-break:break-all;line-height:1.7}
+  .t-h{color:#f87171}.t-p{color:#c084fc}.t-s{color:#4ade80}.t-d{color:#64748b}
+  footer{color:var(--muted);font-size:13px;text-align:center;padding:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <h1>JWT RS256 &amp; JWKS trong WalletFlow</h1>
+  <p class="sub">Ai ký, ai verify, khoá đi đường nào, và vì sao từng quyết định lại như vậy.</p>
+  <div class="meta">
+    <span class="chip">ADR-009</span>
+    <span class="chip">auth-service :8081</span>
+    <span class="chip">api-gateway :8080</span>
+    <span class="chip">RS256 · RSA 2048</span>
+    <span class="chip">access TTL 15 phút</span>
+    <span class="chip">refresh TTL 30 ngày</span>
+  </div>
+</header>
+
+<nav class="toc">
+  <h2>Nội dung</h2>
+  <ol>
+    <li><a href="#tldr">Tóm tắt trong 30 giây</a></li>
+    <li><a href="#why">Vì sao RS256 thay vì HS256</a></li>
+    <li><a href="#map">Bản đồ thành phần &amp; file</a></li>
+    <li><a href="#token">Cấu tạo access token</a></li>
+    <li><a href="#login">Luồng đăng nhập (ký token)</a></li>
+    <li><a href="#verify">Luồng request được bảo vệ (verify)</a></li>
+    <li><a href="#jwks">JWKS: cache, làm mới, xoay khoá</a></li>
+    <li><a href="#refresh">Refresh token: xoay vòng &amp; chống trộm</a></li>
+    <li><a href="#trust">Ranh giới tin cậy &amp; các bẫy đã chặn</a></li>
+    <li><a href="#ops">Cấu hình, sinh khoá, guardrail CI</a></li>
+    <li><a href="#tests">Test chứng minh</a></li>
+    <li><a href="#gaps">Giới hạn hiện tại</a></li>
+  </ol>
+</nav>
+
+<!-- ============================================================ -->
+<section id="tldr">
+  <h2><span class="num">1</span> Tóm tắt trong 30 giây</h2>
+  <p>
+    <b>auth-service</b> là nơi <i>duy nhất</i> giữ private key RSA và là nơi <i>duy nhất</i> ký được
+    access token (RS256). Nó công bố public key ở <code>GET /.well-known/jwks.json</code>.
+    <b>api-gateway</b> tự lấy bộ khoá đó về, giữ trong bộ nhớ, và dùng nó để <i>verify</i> chữ ký của
+    mọi request đi vào — gateway không hề biết private key, nên chiếm được gateway cũng không phát
+    hành được token.
+  </p>
+  <p>
+    Token hợp lệ thì gateway dịch nó thành bốn header nội bộ
+    (<code>X-User-Id</code>, <code>X-User-Email</code>, <code>X-User-Role</code>,
+    <code>X-Tenant-Id</code>) rồi mới chuyển xuống service. Service nội bộ không bao giờ đụng vào JWT;
+    chúng tin header, và header chỉ được sinh ra tại gateway.
+  </p>
+  <p>
+    Access token sống 15 phút và <b>không thu hồi được</b> (verify là thao tác offline). Khả năng duy
+    trì phiên dài nằm ở refresh token — thứ được tra DB mỗi lần dùng, nên <i>có</i> thu hồi được.
+  </p>
+</section>
+
+<!-- ============================================================ -->
+<section id="why">
+  <h2><span class="num">2</span> Vì sao RS256 thay vì HS256</h2>
+  <p>
+    Bản đầu của dự án dùng HS256 với một secret đối xứng, và secret đó <b>được commit sẵn</b> trong
+    <code>application.yml</code> lẫn <code>docker-compose.yml</code>. Có hai vấn đề độc lập nhau, và
+    chỉ một trong hai sửa được bằng cách giấu secret kỹ hơn.
+  </p>
+  <table>
+    <tr><th style="width:28%"></th><th>HS256 (secret chia sẻ)</th><th>RS256 + JWKS (hiện tại)</th></tr>
+    <tr>
+      <td><b>Khoá ký / khoá verify</b></td>
+      <td>Là <b>một</b>. Gateway cần verify → gateway phải cầm khoá ký.</td>
+      <td>Khác nhau. Gateway chỉ có public key.</td>
+    </tr>
+    <tr>
+      <td><b>Gateway bị chiếm</b></td>
+      <td>Kẻ tấn công ký được token <code>role=ADMIN</code> tuỳ ý → mất trọn hệ thống.</td>
+      <td>Chỉ đọc được public key — thứ theo thiết kế ai cũng được biết.</td>
+    </tr>
+    <tr>
+      <td><b>Xoay khoá</b></td>
+      <td>auth-service và gateway phải đổi <i>cùng lúc</i>. Giữa hai lần deploy, mọi request 401.</td>
+      <td>Gateway chọn khoá theo <code>kid</code> trong header token, tự làm mới qua JWKS. Không cần deploy đồng thời.</td>
+    </tr>
+    <tr>
+      <td><b>Chi phí CPU</b></td>
+      <td>Rẻ hơn.</td>
+      <td>Verify tốn hơn. Không đáng kể ở quy mô này; nếu thành vấn đề thì chuyển EdDSA.</td>
+    </tr>
+    <tr>
+      <td><b>Phụ thuộc</b></td>
+      <td>Không.</td>
+      <td>Gateway phụ thuộc JWKS của auth-service → giảm thiểu bằng cache + "fail-open trên cache cũ".</td>
+    </tr>
+  </table>
+  <div class="note">
+    <b>Vấn đề thứ hai không phải lỗi cấu hình, nó là tính chất của thuật toán.</b>
+    Với HS256, thành phần duy nhất lộ ra Internet (gateway) bắt buộc phải có khả năng phát hành
+    token. Không có cách nào giấu secret đủ kỹ để sửa điều đó.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="map">
+  <h2><span class="num">3</span> Bản đồ thành phần &amp; file</h2>
+
+  <figure>
+    <svg viewBox="0 0 920 492" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Arial,sans-serif">
+      <defs>
+        <marker id="arA" markerWidth="11" markerHeight="9" refX="10" refY="4.5" orient="auto">
+          <path d="M0,0 L11,4.5 L0,9 z" fill="#475569"/>
+        </marker>
+        <marker id="arA2" markerWidth="11" markerHeight="9" refX="10" refY="4.5" orient="auto">
+          <path d="M0,0 L11,4.5 L0,9 z" fill="#1d4ed8"/>
+        </marker>
+      </defs>
+
+      <!-- Client -->
+      <rect x="28" y="40" width="160" height="76" rx="10" fill="#fff" stroke="#cbd5e1"/>
+      <text x="108" y="70" text-anchor="middle" font-size="14" font-weight="600">Client</text>
+      <text x="108" y="90" text-anchor="middle" font-size="11.5" fill="#5b6472">web / mobile</text>
+      <text x="108" y="106" text-anchor="middle" font-size="11.5" fill="#5b6472">giữ access + refresh</text>
+
+      <!-- Gateway -->
+      <rect x="300" y="26" width="230" height="104" rx="10" fill="#eef2ff" stroke="#6366f1"/>
+      <text x="415" y="52" text-anchor="middle" font-size="14" font-weight="600" fill="#312e81">api-gateway :8080</text>
+      <text x="415" y="73" text-anchor="middle" font-size="11.5" fill="#3730a3">JwtAuthenticationFilter</text>
+      <text x="415" y="90" text-anchor="middle" font-size="11.5" fill="#3730a3">JwksKeyLocator (cache)</text>
+      <rect x="320" y="99" width="190" height="22" rx="5" fill="#fff" stroke="#a5b4fc"/>
+      <text x="415" y="114" text-anchor="middle" font-size="11" fill="#1e1b4b" font-family="monospace">🔓 public key — CHỈ verify</text>
+
+      <!-- Downstream services -->
+      <rect x="650" y="26" width="242" height="104" rx="10" fill="#fff" stroke="#cbd5e1"/>
+      <text x="771" y="50" text-anchor="middle" font-size="14" font-weight="600">Service nội bộ</text>
+      <text x="771" y="68" text-anchor="middle" font-size="11.5" fill="#5b6472">wallet · transaction · ledger · bank</text>
+      <rect x="668" y="78" width="206" height="40" rx="5" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="771" y="93" text-anchor="middle" font-size="10.5" font-family="monospace" fill="#334155">tin X-User-* / X-Tenant-Id</text>
+      <text x="771" y="110" text-anchor="middle" font-size="10.5" font-family="monospace" fill="#334155">không hề parse JWT</text>
+
+      <!-- auth-service -->
+      <rect x="300" y="286" width="230" height="124" rx="10" fill="#ecfdf5" stroke="#10b981"/>
+      <text x="415" y="312" text-anchor="middle" font-size="14" font-weight="600" fill="#064e3b">auth-service :8081</text>
+      <rect x="318" y="324" width="194" height="24" rx="5" fill="#fff" stroke="#6ee7b7"/>
+      <text x="415" y="340" text-anchor="middle" font-size="11" font-family="monospace" fill="#064e3b">🔑 private key — KÝ token</text>
+      <rect x="318" y="352" width="194" height="24" rx="5" fill="#fff" stroke="#6ee7b7"/>
+      <text x="415" y="368" text-anchor="middle" font-size="11" font-family="monospace" fill="#064e3b">🔓 public key → JWKS</text>
+      <text x="415" y="393" text-anchor="middle" font-size="11" fill="#065f46">/.well-known/jwks.json</text>
+
+      <!-- authdb -->
+      <rect x="650" y="300" width="160" height="78" rx="10" fill="#fff" stroke="#cbd5e1"/>
+      <text x="730" y="326" text-anchor="middle" font-size="13" font-weight="600">authdb</text>
+      <text x="730" y="345" text-anchor="middle" font-size="11" fill="#5b6472">users</text>
+      <text x="730" y="361" text-anchor="middle" font-size="11" fill="#5b6472">refresh_tokens · audit_events</text>
+
+      <!-- arrows -->
+      <line x1="190" y1="78" x2="294" y2="78" stroke="#475569" stroke-width="1.6" marker-end="url(#arA)"/>
+      <text x="242" y="62" text-anchor="middle" font-size="10.5" fill="#475569">MỌI request</text>
+      <text x="242" y="74" text-anchor="middle" font-size="10.5" fill="#475569">kể cả đăng nhập</text>
+
+      <line x1="532" y1="78" x2="644" y2="78" stroke="#475569" stroke-width="1.6" marker-end="url(#arA)"/>
+      <text x="588" y="70" text-anchor="middle" font-size="10.5" fill="#475569">X-User-*</text>
+
+      <line x1="532" y1="340" x2="644" y2="340" stroke="#475569" stroke-width="1.6" marker-end="url(#arA)"/>
+
+      <!-- JWKS pull: auth -> gateway -->
+      <path d="M 460,286 L 460,134" fill="none" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arA2)"/>
+      <rect x="474" y="190" width="176" height="42" rx="6" fill="#fff" stroke="#bfdbfe"/>
+      <text x="562" y="206" text-anchor="middle" font-size="11" fill="#1d4ed8" font-weight="600">GET JWKS (khởi động</text>
+      <text x="562" y="222" text-anchor="middle" font-size="11" fill="#1d4ed8" font-weight="600">+ mỗi 5 phút + khi kid lạ)</text>
+
+      <!-- gateway -> auth: route công khai, NHƯNG vẫn đi qua gateway -->
+      <path d="M 370,134 L 370,280" fill="none" stroke="#475569" stroke-width="1.6"
+            stroke-dasharray="5 4" marker-end="url(#arA)"/>
+      <text x="352" y="196" text-anchor="end" font-size="10.5" fill="#334155" font-weight="600">POST /api/auth/**</text>
+      <text x="352" y="212" text-anchor="end" font-size="10.5" fill="#5b6472">route CÔNG KHAI = không cần JWT,</text>
+      <text x="352" y="227" text-anchor="end" font-size="10.5" fill="#5b6472">KHÔNG phải "không qua gateway"</text>
+      <text x="352" y="245" text-anchor="end" font-size="10" fill="#b45309">vẫn bị rate limit theo IP (5/s, burst 10)</text>
+      <text x="352" y="259" text-anchor="end" font-size="10" fill="#b45309">và vẫn bị xoá header định danh</text>
+
+      <!-- legend -->
+      <rect x="28" y="412" width="864" height="62" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="44" y="430" font-size="11.5" fill="#334155">
+        🔑 private key chỉ tồn tại ở auth-service (biến môi trường <tspan font-family="monospace">JWT_PRIVATE_KEY</tspan>, không có giá trị mặc định).
+      </text>
+      <text x="44" y="446" font-size="11.5" fill="#334155">
+        🔓 public key đi công khai qua JWKS — gateway, và cả client/công cụ bên ngoài, đều lấy được để tự verify.
+      </text>
+      <text x="44" y="464" font-size="11.5" fill="#334155">
+        🚪 Chỉ api-gateway map cổng ra host. auth-service và mọi service nội bộ KHÔNG có <tspan font-family="monospace">ports:</tspan> trong docker-compose.yml — không tồn tại đường vòng.
+      </text>
+    </svg>
+    <figcaption>Hình 1 — Phân chia khoá. Mũi tên xanh là chiều duy nhất khoá di chuyển: public key từ auth-service lên gateway.</figcaption>
+  </figure>
+
+  <div class="note">
+    <b>Client không có đường nào tới auth-service ngoài gateway.</b>
+    Trong <code>docker-compose.yml</code>, chỉ api-gateway (8080), discovery (8761), config (8888) và
+    hạ tầng được map cổng ra host. auth-service — và mọi service nghiệp vụ khác — <b>không có khối
+    <code>ports:</code></b>, nên từ ngoài container network chúng đơn giản là không tồn tại. File
+    <code>docker-compose.dev.yml</code> mở 8081/8083 ra host, nhưng chỉ để debug và có cảnh báo kèm
+    theo. Xem thêm <a href="#trust">mục 9</a> về lý do điều này là một phần của mô hình bảo mật chứ
+    không phải tiện lợi vận hành.
+  </div>
+
+  <table>
+    <tr><th style="width:46%">File</th><th>Vai trò</th></tr>
+    <tr>
+      <td><code>auth/config/JwtKeyProvider.java</code></td>
+      <td>Nạp cặp khoá RSA từ env, dựng sẵn bản JWK công khai, tính <code>kid</code> từ thumbprint RFC 7638.</td>
+    </tr>
+    <tr>
+      <td><code>auth/service/JwtService.java</code></td>
+      <td>Ký access token RS256: <code>sub</code>, <code>email</code>, <code>role</code>, <code>tid</code>, <code>iss</code>, <code>exp</code> + header <code>kid</code>.</td>
+    </tr>
+    <tr>
+      <td><code>auth/controller/JwksController.java</code></td>
+      <td>Phục vụ <code>GET /.well-known/jwks.json</code>.</td>
+    </tr>
+    <tr>
+      <td><code>auth/service/RefreshTokenService.java</code></td>
+      <td>Phát hành / xoay vòng / thu hồi refresh token; lưu SHA-256 chứ không lưu giá trị thô.</td>
+    </tr>
+    <tr>
+      <td><code>auth/service/AuthService.java</code></td>
+      <td>register / login / refresh / logout — nơi cơ chế phát hiện tái sử dụng token chạy.</td>
+    </tr>
+    <tr>
+      <td><code>gateway/security/JwksKeyLocator.java</code></td>
+      <td>Giữ <code>Map&lt;kid, PublicKey&gt;</code> trong bộ nhớ, làm mới theo lịch và khi gặp kid lạ.</td>
+    </tr>
+    <tr>
+      <td><code>gateway/filter/JwtAuthenticationFilter.java</code></td>
+      <td><code>GlobalFilter</code> order −1: dọn header, phân loại path, verify, gắn header định danh, chặn khu vực vận hành.</td>
+    </tr>
+    <tr>
+      <td><code>common/security/AuthHeaders.java</code></td>
+      <td>Hằng số tên header dùng chung cho các service nội bộ.</td>
+    </tr>
+    <tr>
+      <td><code>scripts/gen-keys.sh</code></td>
+      <td>Sinh cặp RSA 2048 PKCS#8 → ghi vào <code>.env</code> (chmod 600, đã gitignore).</td>
+    </tr>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="token">
+  <h2><span class="num">4</span> Cấu tạo access token</h2>
+
+  <div class="tokenbox">
+    <span class="t-h">eyJraWQiOiJ4N0ZQLi4uIiwiYWxnIjoiUlMyNTYifQ</span><span class="t-d">.</span><span class="t-p">eyJzdWIiOiJmM2E…IiwidGlkIjoiMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAxIn0</span><span class="t-d">.</span><span class="t-s">QW5oZGZ…chữ ký RS256 bằng private key</span>
+  </div>
+  <p class="src" style="margin-top:6px">
+    <span style="color:#b91c1c">■</span> header &nbsp;
+    <span style="color:#9333ea">■</span> payload (claims) &nbsp;
+    <span style="color:#16a34a">■</span> signature
+  </p>
+
+  <h3>Header</h3>
+<pre><span class="k">{</span> <span class="s">"kid"</span>: <span class="s">"&lt;thumbprint RFC 7638&gt;"</span>, <span class="s">"alg"</span>: <span class="s">"RS256"</span> <span class="k">}</span>
+<span class="c">// kid sinh từ nội dung khoá (idFromThumbprint) → tất định:</span>
+<span class="c">// hai instance auth-service cùng cặp khoá luôn cho ra cùng kid,</span>
+<span class="c">// và kid đổi khi và chỉ khi khoá đổi.</span></pre>
+
+  <h3>Payload</h3>
+  <table>
+    <tr><th style="width:16%">Claim</th><th style="width:30%">Giá trị</th><th>Vì sao</th></tr>
+    <tr><td><code>sub</code></td><td><code>user.id</code> (UUID)</td><td>Không dùng email: email đổi được, danh tính thì không.</td></tr>
+    <tr><td><code>email</code></td><td>email đã normalize</td><td>Tiện lợi cho log/hiển thị; không dùng để phân quyền.</td></tr>
+    <tr><td><code>role</code></td><td><code>USER | ADMIN | OPS | AUDITOR</code></td><td>Gateway dùng để chặn thô <code>/api/v1/admin/**</code>.</td></tr>
+    <tr><td><code>tid</code></td><td><code>tenant_id</code> (UUID)</td><td>Multi-tenant (ADR-010). <b>Thiếu claim này → 401</b>, gateway không đoán tenant mặc định.</td></tr>
+    <tr><td><code>iss</code></td><td><code>walletflow-auth</code></td><td>Gateway gọi <code>requireIssuer(...)</code>.</td></tr>
+    <tr><td><code>iat</code> / <code>exp</code></td><td>now / now + 900s</td><td>15 phút. Xem ghi chú dưới.</td></tr>
+  </table>
+
+  <div class="warn">
+    <b>15 phút không phải con số tuỳ tiện.</b>
+    Access token <i>không thu hồi được</i>: verify là thao tác offline, gateway không hỏi lại
+    auth-service. Một khi đã ký thì mọi bên đều chấp nhận cho tới lúc hết hạn. <b>Thời hạn ngắn
+    chính là cơ chế thu hồi duy nhất.</b> Bản trước của dự án dùng token 24 giờ — mất token là mất ví
+    trọn một ngày.
+  </div>
+
+  <p>
+    Tên claim <code>tid</code> được khai ở hai nơi và <b>bắt buộc phải khớp</b>:
+    <code>JwtService.TENANT_CLAIM</code> (auth-service) và
+    <code>JwtAuthenticationFilter.CLAIM_TENANT</code> (gateway). Gateway chạy WebFlux nên không kéo
+    common-lib vào (tránh lôi theo JPA), vì vậy hằng số được lặp lại có chủ đích — cả hai chỗ đều có
+    comment nhắc nhau.
+  </p>
+</section>
+
+<!-- ============================================================ -->
+<section id="login">
+  <h2><span class="num">5</span> Luồng đăng nhập — nơi token được ký</h2>
+
+  <figure>
+    <svg viewBox="0 0 920 420" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Arial,sans-serif">
+      <defs>
+        <marker id="arB" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+          <path d="M0,0 L10,4 L0,8 z" fill="#475569"/>
+        </marker>
+      </defs>
+      <!-- lifelines -->
+      <g font-size="12.5" font-weight="600" text-anchor="middle">
+        <rect x="20" y="16" width="130" height="34" rx="7" fill="#fff" stroke="#cbd5e1"/><text x="85" y="38">Client</text>
+        <rect x="200" y="16" width="150" height="34" rx="7" fill="#eef2ff" stroke="#6366f1"/><text x="275" y="38" fill="#312e81">api-gateway</text>
+        <rect x="420" y="16" width="170" height="34" rx="7" fill="#ecfdf5" stroke="#10b981"/><text x="505" y="38" fill="#064e3b">auth-service</text>
+        <rect x="700" y="16" width="140" height="34" rx="7" fill="#fff" stroke="#cbd5e1"/><text x="770" y="38">authdb</text>
+      </g>
+      <g stroke="#cbd5e1" stroke-dasharray="4 5">
+        <line x1="85" y1="50" x2="85" y2="396"/>
+        <line x1="275" y1="50" x2="275" y2="396"/>
+        <line x1="505" y1="50" x2="505" y2="396"/>
+        <line x1="770" y1="50" x2="770" y2="396"/>
+      </g>
+
+      <g font-size="11.5" fill="#1f2937">
+        <!-- 1 -->
+        <line x1="85" y1="86" x2="269" y2="86" stroke="#475569" stroke-width="1.5" marker-end="url(#arB)"/>
+        <text x="92" y="78">① POST /api/auth/login  { email, password }</text>
+
+        <!-- 2 -->
+        <line x1="275" y1="126" x2="499" y2="126" stroke="#475569" stroke-width="1.5" marker-end="url(#arB)"/>
+        <text x="282" y="118">② route công khai — vẫn XOÁ mọi header X-User-* / X-Tenant-Id</text>
+
+        <!-- 3 -->
+        <line x1="505" y1="166" x2="764" y2="166" stroke="#475569" stroke-width="1.5" marker-end="url(#arB)"/>
+        <text x="512" y="158">③ findByTenantIdAndEmail + BCrypt.matches</text>
+        <text x="512" y="182" fill="#b91c1c" font-size="10.5">sai → cùng một thông báo cho mọi đường hỏng (chống liệt kê tài khoản)</text>
+
+        <!-- 4 self -->
+        <path d="M 505,214 L 620,214 L 620,250 L 511,250" fill="none" stroke="#059669" stroke-width="1.6" marker-end="url(#arB)"/>
+        <text x="630" y="218" fill="#065f46" font-weight="600">④ JwtService.generateAccessToken()</text>
+        <text x="630" y="234" fill="#065f46" font-size="10.5">signWith(privateKey, RS256)</text>
+        <text x="630" y="249" fill="#065f46" font-size="10.5">header.keyId(kid) · exp = now+900s</text>
+
+        <!-- 5 -->
+        <line x1="505" y1="292" x2="764" y2="292" stroke="#475569" stroke-width="1.5" marker-end="url(#arB)"/>
+        <text x="512" y="284">⑤ INSERT refresh_tokens (token_hash = SHA-256(raw), family_id)</text>
+
+        <!-- 6 -->
+        <line x1="499" y1="340" x2="91" y2="340" stroke="#059669" stroke-width="1.8" marker-end="url(#arB)"/>
+        <text x="150" y="332" fill="#065f46" font-weight="600">⑥ 200 { accessToken, refreshToken, expiresIn: 900 }</text>
+        <text x="150" y="358" font-size="10.5" fill="#5b6472">refreshToken thô chỉ tồn tại ở đây và trong bộ nhớ client — DB chỉ giữ hash</text>
+      </g>
+    </svg>
+    <figcaption>Hình 2 — Đăng nhập. Private key chỉ được chạm tới ở bước ④, bên trong auth-service.</figcaption>
+  </figure>
+
+  <p>
+    Lưu ý bước ②: <code>/api/auth/**</code> là route <b>công khai</b> (có rate limit theo IP ở gateway
+    để chống brute-force), nhưng gateway vẫn xoá sạch header định danh trước khi chuyển tiếp — xem
+    <a href="#trust">mục 9</a> về lý do điều này không có ngoại lệ nào.
+  </p>
+  <p>
+    Tenant của người đăng ký/đăng nhập lấy từ cấu hình <code>auth.tenant-id</code>, <b>không</b> từ
+    request. Đây là path công khai, chưa có token nào để tin; nhận tenant từ body nghĩa là ai cũng tự
+    xưng được là khách của tenant bất kỳ.
+  </p>
+</section>
+
+<!-- ============================================================ -->
+<section id="verify">
+  <h2><span class="num">6</span> Luồng request được bảo vệ — nơi token được verify</h2>
+
+  <figure>
+    <svg viewBox="0 0 920 560" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Arial,sans-serif">
+      <defs>
+        <marker id="arC" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+          <path d="M0,0 L10,4 L0,8 z" fill="#475569"/></marker>
+        <marker id="arCr" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+          <path d="M0,0 L10,4 L0,8 z" fill="#b91c1c"/></marker>
+      </defs>
+
+      <rect x="24" y="16" width="872" height="528" rx="12" fill="none" stroke="#e2e8f0"/>
+      <text x="44" y="42" font-size="12" font-weight="700" fill="#334155">JwtAuthenticationFilter — GlobalFilter, getOrder() = −1 (chạy trước mọi filter định tuyến)</text>
+
+      <!-- entry -->
+      <rect x="44" y="58" width="200" height="44" rx="8" fill="#fff" stroke="#cbd5e1"/>
+      <text x="144" y="78" text-anchor="middle" font-size="12" font-weight="600">Request vào</text>
+      <text x="144" y="94" text-anchor="middle" font-size="10.5" fill="#5b6472" font-family="monospace">Authorization: Bearer …</text>
+
+      <!-- step 0 -->
+      <rect x="44" y="124" width="420" height="52" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+      <text x="60" y="144" font-size="12" font-weight="600" fill="#991b1b">Bước 0 — chặn path đi vòng</text>
+      <text x="60" y="162" font-size="10.5" fill="#7f1d1d" font-family="monospace">/../  /./  ;  \  %2e %2f %5c %3b  →  400 INVALID_PATH</text>
+
+      <!-- step 1 -->
+      <rect x="44" y="192" width="420" height="58" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+      <text x="60" y="212" font-size="12" font-weight="600" fill="#92400e">Bước 1 — XOÁ header định danh, KHÔNG ngoại lệ</text>
+      <text x="60" y="230" font-size="10.5" fill="#78350f" font-family="monospace">remove X-User-Id / X-User-Email / X-User-Role / X-Tenant-Id</text>
+      <text x="60" y="245" font-size="10.5" fill="#78350f" font-family="monospace">+ set X-Request-Id (dùng lại của client, hoặc sinh mới)</text>
+
+      <!-- decision public -->
+      <path d="M 254,278 L 404,306 L 254,334 L 104,306 z" fill="#f8fafc" stroke="#94a3b8"/>
+      <text x="254" y="303" text-anchor="middle" font-size="11.5" font-weight="600">Path công khai?</text>
+      <text x="254" y="319" text-anchor="middle" font-size="9.5" fill="#5b6472" font-family="monospace">/api/auth · /.well-known · /webhooks · /payments/return · swagger · actuator</text>
+
+      <line x1="404" y1="306" x2="556" y2="306" stroke="#475569" stroke-width="1.5" marker-end="url(#arC)"/>
+      <text x="480" y="298" text-anchor="middle" font-size="11" fill="#047857" font-weight="600">CÓ → cho qua</text>
+
+      <line x1="254" y1="334" x2="254" y2="368" stroke="#475569" stroke-width="1.5" marker-end="url(#arC)"/>
+      <text x="264" y="356" font-size="11" fill="#475569">KHÔNG</text>
+
+      <!-- verify box -->
+      <rect x="44" y="372" width="420" height="120" rx="8" fill="#eef2ff" stroke="#818cf8"/>
+      <text x="60" y="392" font-size="12" font-weight="600" fill="#312e81">Bước 2 — Jwts.parser()</text>
+      <text x="60" y="412" font-size="10.5" fill="#3730a3" font-family="monospace">.keyLocator(kid → JwksKeyLocator.find(kid))</text>
+      <text x="60" y="428" font-size="10.5" fill="#3730a3" font-family="monospace">.requireIssuer("walletflow-auth")</text>
+      <text x="60" y="444" font-size="10.5" fill="#3730a3" font-family="monospace">.clockSkewSeconds(30)   ← lệch đồng hồ giữa máy là chuyện thường</text>
+      <text x="60" y="464" font-size="10.5" fill="#3730a3">rồi: tid phải là UUID hợp lệ · /api/v1/admin/** phải có vai ADMIN|OPS|AUDITOR</text>
+      <text x="60" y="481" font-size="10.5" fill="#b91c1c">hỏng bất kỳ bước nào → 401 / 403 dạng RFC 7807, request không chạm service</text>
+
+      <!-- key locator side box -->
+      <rect x="520" y="372" width="356" height="120" rx="8" fill="#fff" stroke="#cbd5e1"/>
+      <text x="536" y="392" font-size="12" font-weight="600">JwksKeyLocator</text>
+      <text x="536" y="412" font-size="10.5" fill="#5b6472" font-family="monospace">volatile Map&lt;kid, PublicKey&gt; keysByKid</text>
+      <text x="536" y="430" font-size="10.5" fill="#5b6472">tra map trong bộ nhớ — KHÔNG gọi HTTP, KHÔNG chặn luồng</text>
+      <text x="536" y="452" font-size="10.5" fill="#b45309">kid lạ → trả null (⇒ 401) + kích hoạt làm mới nền</text>
+      <text x="536" y="474" font-size="10.5" fill="#5b6472">chi tiết ở Hình 4</text>
+      <line x1="464" y1="412" x2="514" y2="412" stroke="#475569" stroke-width="1.4" marker-end="url(#arC)"/>
+
+      <!-- success out -->
+      <line x1="254" y1="492" x2="254" y2="512" stroke="#475569" stroke-width="1.5"/>
+      <path d="M 254,512 L 630,512" stroke="#475569" stroke-width="1.5" marker-end="url(#arC)"/>
+      <rect x="556" y="282" width="320" height="48" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+      <text x="716" y="301" text-anchor="middle" font-size="11.5" font-weight="600" fill="#064e3b">chain.filter() → service nội bộ</text>
+      <text x="716" y="318" text-anchor="middle" font-size="10" fill="#065f46" font-family="monospace">X-User-Id · X-User-Email · X-User-Role · X-Tenant-Id</text>
+      <path d="M 636,512 L 716,512 L 716,336" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arC)"/>
+      <text x="300" y="506" font-size="11" fill="#047857" font-weight="600">hợp lệ → gắn header định danh (SINH RA tại gateway)</text>
+    </svg>
+    <figcaption>Hình 3 — Năm bước của filter. Thứ tự quan trọng: dọn header (bước 1) đứng trước mọi phép so khớp path.</figcaption>
+  </figure>
+
+  <div class="note">
+    <b>Vì sao gateway vẫn 401 chứ không "tự hỏi lại auth-service".</b>
+    <code>find(kid)</code> trả <code>null</code> khiến jjwt ném lỗi → 401. Gateway chạy trên WebFlux;
+    một lần gọi HTTP chặn luồng trong filter sẽ chiếm event loop và kéo tụt toàn bộ throughput. Nên
+    làm mới chạy <i>nền</i>, còn request hiện tại chịu thiệt. Client thử lại sau một nhịp là qua.
+  </div>
+</section>
+
+<!-- ============================================================ -->
+<section id="jwks">
+  <h2><span class="num">7</span> JWKS: cache, làm mới, xoay khoá</h2>
+
+  <h3>Cái gì được công bố</h3>
+<pre>GET /.well-known/jwks.json
+<span class="k">{</span><span class="s">"keys"</span>:[<span class="k">{</span><span class="s">"kty"</span>:<span class="s">"RSA"</span>,<span class="s">"e"</span>:<span class="s">"AQAB"</span>,<span class="s">"use"</span>:<span class="s">"sig"</span>,<span class="s">"alg"</span>:<span class="s">"RS256"</span>,<span class="s">"n"</span>:<span class="s">"…"</span>,<span class="s">"kid"</span>:<span class="s">"…"</span><span class="k">}</span>]<span class="k">}</span>
+
+<span class="c">// JwksController dựng JSON bằng Jwks.json(publicJwk) — hàm này CHỈ nhận PublicJwk.</span>
+<span class="c">// Đó là lý do không để Jackson tự serialize một object khoá: kiểu dữ liệu ở đây</span>
+<span class="c">// là thứ đảm bảo thành phần private không bao giờ lọt ra ngoài.</span></pre>
+
+  <p>
+    Endpoint này <b>cố ý công khai</b> (gateway có route riêng <code>/.well-known/**</code>, và nó nằm
+    trong danh sách path không cần đăng nhập). Nó chỉ chứa public key — thứ mà theo thiết kế ai cũng
+    được biết. Giá trị của nó nằm ở vận hành, không ở bí mật.
+  </p>
+
+  <figure>
+    <svg viewBox="0 0 920 430" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Arial,sans-serif">
+      <defs>
+        <marker id="arD" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+          <path d="M0,0 L10,4 L0,8 z" fill="#475569"/></marker>
+      </defs>
+
+      <text x="30" y="28" font-size="12" font-weight="700" fill="#334155">Ba nguồn kích hoạt làm mới</text>
+
+      <rect x="30" y="42" width="268" height="44" rx="8" fill="#fff" stroke="#cbd5e1"/>
+      <text x="46" y="62" font-size="11.5" font-weight="600">① Khởi động</text>
+      <text x="46" y="78" font-size="10.5" fill="#5b6472" font-family="monospace">@EventListener(ApplicationReadyEvent)</text>
+
+      <rect x="30" y="100" width="268" height="44" rx="8" fill="#fff" stroke="#cbd5e1"/>
+      <text x="46" y="120" font-size="11.5" font-weight="600">② Theo lịch</text>
+      <text x="46" y="136" font-size="10.5" fill="#5b6472" font-family="monospace">@Scheduled fixedDelay = 300_000 ms</text>
+
+      <rect x="30" y="158" width="268" height="44" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+      <text x="46" y="178" font-size="11.5" font-weight="600" fill="#92400e">③ Gặp kid lạ trong find()</text>
+      <text x="46" y="194" font-size="10.5" fill="#78350f">→ đây là đường đi của việc XOAY KHOÁ</text>
+
+      <path d="M 300,64 L 346,64 L 346,122" fill="none" stroke="#475569" stroke-width="1.4"/>
+      <path d="M 300,122 L 346,122" fill="none" stroke="#475569" stroke-width="1.4"/>
+      <path d="M 300,180 L 346,180 L 346,122" fill="none" stroke="#475569" stroke-width="1.4"/>
+      <line x1="346" y1="122" x2="396" y2="122" stroke="#475569" stroke-width="1.6" marker-end="url(#arD)"/>
+
+      <rect x="402" y="80" width="250" height="84" rx="8" fill="#eef2ff" stroke="#818cf8"/>
+      <text x="418" y="100" font-size="11.5" font-weight="600" fill="#312e81">refreshAsync()</text>
+      <text x="418" y="118" font-size="10.5" fill="#3730a3" font-family="monospace">AtomicBoolean refreshing — CAS</text>
+      <text x="418" y="133" font-size="10" fill="#3730a3">chặn bầy đàn: nhiều request cùng gặp kid lạ</text>
+      <text x="418" y="146" font-size="10" fill="#3730a3">chỉ sinh ra MỘT lần gọi HTTP</text>
+      <text x="418" y="160" font-size="10.5" fill="#3730a3" font-family="monospace">WebClient · timeout 5s · không chặn</text>
+
+      <!-- branch -->
+      <path d="M 652,122 L 706,122" stroke="#475569" stroke-width="1.6" marker-end="url(#arD)"/>
+      <path d="M 782,150 L 846,178 L 782,206 L 718,178 z" fill="#f8fafc" stroke="#94a3b8"/>
+      <text x="782" y="182" text-anchor="middle" font-size="11" font-weight="600">Lấy được?</text>
+      <path d="M 706,122 L 782,122 L 782,146" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arD)"/>
+
+      <rect x="560" y="240" width="330" height="70" rx="8" fill="#ecfdf5" stroke="#6ee7b7"/>
+      <text x="576" y="260" font-size="11.5" font-weight="600" fill="#064e3b">CÓ → thay nguyên map</text>
+      <text x="576" y="278" font-size="10.5" fill="#065f46" font-family="monospace">keysByKid = Map.copyOf(parsed)</text>
+      <text x="576" y="294" font-size="10" fill="#065f46">volatile + thay cả map: người đọc không bao giờ thấy map sửa dở</text>
+      <path d="M 782,210 L 782,236" stroke="#475569" stroke-width="1.6" marker-end="url(#arD)"/>
+
+      <rect x="150" y="240" width="364" height="70" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+      <text x="166" y="260" font-size="11.5" font-weight="600" fill="#991b1b">KHÔNG → GIỮ NGUYÊN bộ khoá cũ</text>
+      <text x="166" y="278" font-size="10.5" fill="#7f1d1d">chỉ log.error, không ném, không xoá cache</text>
+      <text x="166" y="294" font-size="10" fill="#7f1d1d">cũng áp dụng khi JWKS trả về rỗng hoặc không parse được</text>
+      <path d="M 718,178 L 332,178 L 332,236" fill="none" stroke="#475569" stroke-width="1.6" marker-end="url(#arD)"/>
+
+      <rect x="30" y="336" width="860" height="72" rx="8" fill="#f8fafc" stroke="#e2e8f0"/>
+      <text x="48" y="358" font-size="11.5" font-weight="700" fill="#334155">Vì sao thất bại lại giữ cache thay vì xoá:</text>
+      <text x="48" y="378" font-size="11.5" fill="#334155">auth-service tạm thời không truy cập được KHÔNG được phép làm gateway từ chối những token vẫn còn hợp lệ.</text>
+      <text x="48" y="396" font-size="11.5" fill="#334155">Public key không phải bí mật và không "hết hạn" — giữ bản cũ không mở thêm rủi ro nào, mà cứu được cả hệ thống khỏi một sự cố lan truyền.</text>
+    </svg>
+    <figcaption>Hình 4 — Vòng đời bộ nhớ đệm JWKS ở gateway.</figcaption>
+  </figure>
+
+  <h3>Xoay khoá diễn ra thế nào</h3>
+  <ol class="tight">
+    <li>Đổi <code>JWT_PRIVATE_KEY</code>/<code>JWT_PUBLIC_KEY</code> rồi khởi động lại auth-service.</li>
+    <li><code>JwtKeyProvider</code> tính <code>kid</code> mới từ thumbprint khoá mới; JWKS lập tức công bố khoá mới.</li>
+    <li>Token vừa phát mang <code>kid</code> lạ → gateway tra trượt → <b>401 cho request đó</b> + làm mới nền.</li>
+    <li>Vài trăm mili-giây sau, gateway đã có khoá mới. Client thử lại là qua.</li>
+  </ol>
+  <p>
+    Cái giá: vài request 401 trong vài giây. Cái được: <b>không cần deploy đồng thời auth-service và
+    gateway</b> — thứ mà secret HS256 chia sẻ không bao giờ làm được. Xem thêm
+    <a href="#gaps">mục 12</a> về giới hạn hiện tại của cơ chế này.
+  </p>
+</section>
+
+<!-- ============================================================ -->
+<section id="refresh">
+  <h2><span class="num">8</span> Refresh token: xoay vòng &amp; chống trộm</h2>
+
+  <p>
+    Access token không thu hồi được, nên toàn bộ khả năng "kết thúc một phiên" nằm ở refresh token.
+    Nó được lưu trong bảng <code>refresh_tokens</code> dưới dạng <b>SHA-256 hex</b> — DB không bao giờ
+    giữ một giá trị dùng được.
+  </p>
+  <div class="note">
+    <b>Vì sao SHA-256 không muối là đủ ở đây, khác với mật khẩu.</b>
+    Token là 256 bit ngẫu nhiên từ <code>SecureRandom</code> — không có "từ điển" để dò và không
+    rainbow table nào phủ được không gian đó. BCrypt chỉ làm mỗi lần refresh chậm thêm hàng trăm
+    mili-giây mà không mua về thêm gì.
+  </div>
+
+  <figure>
+    <svg viewBox="0 0 920 470" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system,Segoe UI,Arial,sans-serif">
+      <defs>
+        <marker id="arE" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+          <path d="M0,0 L10,4 L0,8 z" fill="#475569"/></marker>
+        <marker id="arEr" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+          <path d="M0,0 L10,4 L0,8 z" fill="#b91c1c"/></marker>
+      </defs>
+
+      <!-- family chain -->
+      <text x="30" y="28" font-size="12" font-weight="700" fill="#334155">Một lần đăng nhập = một family_id. Mỗi lần refresh xoay sang token mới và thu hồi token vừa dùng.</text>
+
+      <rect x="36" y="46" width="824" height="92" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+      <g font-size="10.5" text-anchor="middle">
+        <rect x="56" y="70" width="128" height="48" rx="8" fill="#e2e8f0" stroke="#94a3b8"/>
+        <text x="120" y="90" font-weight="600">RT#1</text><text x="120" y="106" fill="#475569">ROTATED</text>
+
+        <rect x="236" y="70" width="128" height="48" rx="8" fill="#e2e8f0" stroke="#94a3b8"/>
+        <text x="300" y="90" font-weight="600">RT#2</text><text x="300" y="106" fill="#475569">ROTATED</text>
+
+        <rect x="416" y="70" width="128" height="48" rx="8" fill="#ecfdf5" stroke="#10b981"/>
+        <text x="480" y="90" font-weight="600" fill="#064e3b">RT#3</text><text x="480" y="106" fill="#065f46">đang sống</text>
+
+        <text x="640" y="98" fill="#5b6472">… cùng family_id · TTL 30 ngày</text>
+      </g>
+      <line x1="186" y1="94" x2="230" y2="94" stroke="#475569" stroke-width="1.5" marker-end="url(#arE)"/>
+      <line x1="366" y1="94" x2="410" y2="94" stroke="#475569" stroke-width="1.5" marker-end="url(#arE)"/>
+
+      <!-- flow -->
+      <rect x="36" y="166" width="250" height="46" rx="8" fill="#fff" stroke="#cbd5e1"/>
+      <text x="161" y="186" text-anchor="middle" font-size="11.5" font-weight="600">POST /api/auth/refresh</text>
+      <text x="161" y="202" text-anchor="middle" font-size="10.5" fill="#5b6472" font-family="monospace">findByTokenHash(SHA-256(raw))</text>
+
+      <path d="M 161,212 L 161,238" stroke="#475569" stroke-width="1.5" marker-end="url(#arE)"/>
+
+      <path d="M 161,242 L 300,272 L 161,302 L 22,272 z" fill="#f8fafc" stroke="#94a3b8"/>
+      <text x="161" y="270" text-anchor="middle" font-size="11" font-weight="600">revokedAt != null?</text>
+      <text x="161" y="285" text-anchor="middle" font-size="9.5" fill="#5b6472">token đã thu hồi mà vẫn được dùng</text>
+
+      <!-- YES: reuse -->
+      <line x1="300" y1="272" x2="396" y2="272" stroke="#b91c1c" stroke-width="1.8" marker-end="url(#arEr)"/>
+      <text x="348" y="264" text-anchor="middle" font-size="11" font-weight="700" fill="#b91c1c">CÓ</text>
+
+      <rect x="402" y="232" width="458" height="82" rx="8" fill="#fef2f2" stroke="#fca5a5"/>
+      <text x="418" y="252" font-size="11.5" font-weight="700" fill="#991b1b">⚠ Phát hiện tái sử dụng — token đã bị sao chép</text>
+      <text x="418" y="270" font-size="10.5" fill="#7f1d1d" font-family="monospace">revokeFamily(familyId, REUSE_DETECTED)  ← giết CẢ chuỗi</text>
+      <text x="418" y="286" font-size="10.5" fill="#7f1d1d" font-family="monospace">@Transactional(REQUIRES_NEW)</text>
+      <text x="418" y="303" font-size="10" fill="#7f1d1d">audit TOKEN_REUSE_DETECTED  →  401, cả hai bên phải đăng nhập lại</text>
+
+      <!-- NO -->
+      <path d="M 161,302 L 161,330" stroke="#475569" stroke-width="1.5" marker-end="url(#arE)"/>
+      <text x="172" y="322" font-size="11" fill="#475569">KHÔNG</text>
+
+      <rect x="36" y="334" width="330" height="104" rx="8" fill="#fff" stroke="#cbd5e1"/>
+      <text x="52" y="354" font-size="11.5" font-weight="600">Kiểm tiếp, theo thứ tự</text>
+      <text x="52" y="372" font-size="10.5" fill="#475569">· hết hạn → 401 REFRESH_TOKEN_EXPIRED</text>
+      <text x="52" y="388" font-size="10.5" fill="#475569">· tài khoản bị khoá → 401 ACCOUNT_LOCKED</text>
+      <text x="52" y="404" font-size="10.5" fill="#475569">· passwordChangedAt &gt; token.createdAt</text>
+      <text x="62" y="419" font-size="10" fill="#b45309">→ revokeFamily(PASSWORD_CHANGED): đổi mật khẩu phải đá mọi phiên cũ ra</text>
+      <text x="52" y="434" font-size="10.5" fill="#047857">· OK → revoke(ROTATED) + phát cặp token mới, GIỮ NGUYÊN familyId</text>
+
+      <rect x="402" y="334" width="458" height="104" rx="8" fill="#fffbeb" stroke="#fcd34d"/>
+      <text x="418" y="354" font-size="11.5" font-weight="700" fill="#92400e">Vì sao REQUIRES_NEW là bắt buộc, không phải tuỳ chọn</text>
+      <text x="418" y="374" font-size="10.5" fill="#78350f">Nơi gọi revokeFamily() luôn ném exception ngay sau đó (→ 401).</text>
+      <text x="418" y="391" font-size="10.5" fill="#78350f">Nếu thu hồi nằm chung transaction với request, exception đó rollback</text>
+      <text x="418" y="408" font-size="10.5" fill="#78350f">luôn lệnh thu hồi: token vẫn sống nguyên, trong khi log và response</text>
+      <text x="418" y="425" font-size="10.5" fill="#78350f">đều nói là chuỗi đã bị giết. Cơ chế hỏng <tspan font-weight="700">một cách im lặng</tspan>.</text>
+    </svg>
+    <figcaption>Hình 5 — Xoay vòng refresh token và phát hiện tái sử dụng.</figcaption>
+  </figure>
+
+  <p>
+    Không có bước "phát hiện tái sử dụng", rotation chỉ làm phiền kẻ tấn công chứ không chặn được:
+    hắn cứ việc dùng token cũ và xoay tiếp chuỗi của riêng mình. Việc giết cả <code>family_id</code>
+    là thứ biến rotation thành một cơ chế bảo vệ thật.
+  </p>
+
+  <table>
+    <tr><th style="width:26%"><code>revoked_reason</code></th><th>Khi nào</th></tr>
+    <tr><td><code>ROTATED</code></td><td>Refresh bình thường — token cũ hết nhiệm vụ.</td></tr>
+    <tr><td><code>LOGOUT</code></td><td>Đăng xuất. Thu hồi cả family, không chỉ token đang cầm. Idempotent: token không tồn tại vẫn trả thành công.</td></tr>
+    <tr><td><code>REUSE_DETECTED</code></td><td>Token đã thu hồi được dùng lại.</td></tr>
+    <tr><td><code>PASSWORD_CHANGED</code></td><td>Mật khẩu đổi sau khi token được tạo.</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ -->
+<section id="trust">
+  <h2><span class="num">9</span> Ranh giới tin cậy &amp; các bẫy đã chặn</h2>
+
+  <h3>Mô hình "gateway-centric"</h3>
+  <p>
+    Service nội bộ <b>tin tuyệt đối</b> <code>X-User-Id</code> và <code>X-Tenant-Id</code>. Đó là một
+    đánh đổi có ý thức: verify JWT một lần ở biên thay vì bảy lần ở bảy service. Nhưng nó đặt toàn bộ
+    sức nặng lên một quy tắc duy nhất:
+  </p>
+  <div class="danger">
+    <b>Header định danh chỉ được SINH RA tại gateway, không bao giờ được đi vào từ ngoài.</b>
+    Vì thế bước xoá header chạy trên <i>mọi</i> path, kể cả path công khai, và chạy <i>trước</i> mọi
+    phép so khớp.
+  </div>
+  <p>
+    Bản trước của filter thoát sớm bằng <code>return chain.filter()</code> cho path công khai — nghĩa
+    là trên những path đó, một <code>X-User-Id</code> do client tự đặt đi thẳng xuống downstream.
+    Chưa khai thác được vì chưa có endpoint tiền nào nằm trong danh sách công khai, nhưng nó sẽ phát
+    nổ vào ngày có người thêm một route công khai mới mà không nhớ chi tiết này.
+  </p>
+
+  <h3>Path đi vòng (bước 0)</h3>
+  <p>
+    Gateway so khớp route và danh sách công khai trên chuỗi path <i>như nó nhận được</i>; Tomcat ở
+    service phía sau lại chuẩn hoá <code>..</code>, bỏ tham số <code>;…</code>, giải mã
+    <code>%2e</code>. Hai bên hiểu khác nhau là đủ để đi vòng:
+  </p>
+<pre><span class="c">// khớp route wallet-service, nhưng tới /internal/** — API nội bộ, không có route công khai</span>
+/api/v1/wallets/../../internal/wallets/{id}
+
+<span class="c">// khớp path CÔNG KHAI /api/auth/** nên bỏ qua kiểm JWT, rồi chuẩn hoá thành path khác</span>
+/api/auth/../v1/...</pre>
+  <p>
+    Client hợp lệ không bao giờ cần những ký tự này, nên gateway chặn thẳng
+    (<code>/../ /./ ; \ %2e %2f %5c %3b</code>) thay vì cố chuẩn hoá cho đúng.
+  </p>
+
+  <h3>Các quyết định "fail-closed" khác</h3>
+  <table>
+    <tr><th style="width:38%">Tình huống</th><th>Hành vi</th></tr>
+    <tr><td>Token hợp lệ nhưng thiếu claim <code>tid</code></td><td><b>401</b> — không gắn tenant mặc định. Gặp khi token phát trước khi có claim (tự hết trong ≤15 phút), hoặc một bên phát hành sai.</td></tr>
+    <tr><td><code>tid</code> không phải UUID</td><td><b>401</b>.</td></tr>
+    <tr><td>Vào <code>/api/v1/admin/**</code> với vai lạ hoặc thiếu claim <code>role</code></td><td><b>403</b> — không đoán là có quyền. Chỉ <code>ADMIN</code>/<code>OPS</code>/<code>AUDITOR</code> qua biên.</td></tr>
+    <tr><td>JWKS chưa nạp được khoá nào</td><td>Mọi token đều 401 cho tới khi nạp xong (<code>isReady()</code> phản ánh trạng thái này).</td></tr>
+    <tr><td>Thiếu <code>JWT_PRIVATE_KEY</code></td><td>auth-service <b>chết lúc khởi động</b> với thông báo chỉ rõ cách sinh khoá.</td></tr>
+  </table>
+
+  <div class="note">
+    <b>Gateway chỉ chặn thô, không mang luật nghiệp vụ.</b>
+    Hàng rào vai ở <code>/api/v1/admin/**</code> là để một lỗi phân quyền trong service nội bộ không
+    phải là thứ duy nhất đứng giữa khách hàng và dữ liệu của người khác. Còn "ai được làm gì bên
+    trong" vẫn do service quyết — nhét luật nghiệp vụ vào gateway là chẻ chúng ra hai nơi (ADR-021).
+  </div>
+
+  <h3>"Công khai" nghĩa là không cần JWT — không phải không qua gateway</h3>
+  <p>
+    Đây là chỗ dễ đọc nhầm nhất trong toàn bộ thiết kế. Một route nằm trong
+    <code>PUBLIC_PREFIXES</code> chỉ có nghĩa là filter <i>bỏ qua bước verify chữ ký</i>. Request vẫn
+    đi hết các bước còn lại, và vẫn phải đi qua gateway — vì không có cách nào khác để tới service.
+  </p>
+  <table>
+    <tr><th style="width:30%">Thứ gateway vẫn làm trên path công khai</th><th>Hệ quả nếu gọi thẳng service</th></tr>
+    <tr>
+      <td><b>Rate limit theo IP</b> — route <code>auth-service</code>: 5 req/s, burst 10 (Redis)</td>
+      <td>Đây là lớp chống brute-force mật khẩu duy nhất ở tầng biên. Gọi thẳng <code>:8081</code> thì chỉ còn cơ chế khoá tài khoản sau 5 lần sai, và nó hoạt động theo <i>từng tài khoản</i> — không chặn được việc rải một mật khẩu phổ biến qua hàng nghìn email.</td>
+    </tr>
+    <tr>
+      <td><b>Xoá header định danh</b> (bước 1, không ngoại lệ)</td>
+      <td>Gọi thẳng service là tự đặt được <code>X-User-Id</code> / <code>X-Tenant-Id</code> — tức là bỏ qua toàn bộ xác thực, vì service nội bộ tin tuyệt đối header này.</td>
+    </tr>
+    <tr>
+      <td><b>Gắn <code>X-Request-Id</code></b></td>
+      <td>Mất correlation id xuyên suốt log của mọi service trong cùng một request.</td>
+    </tr>
+    <tr>
+      <td><b>Chặn path đi vòng</b> (bước 0)</td>
+      <td>Mất lớp phòng thủ chống lệch chuẩn hoá path giữa gateway và Tomcat.</td>
+    </tr>
+  </table>
+  <div class="danger">
+    <b>Vì thế việc không map cổng là một phần của mô hình bảo mật, không phải lựa chọn vận hành.</b>
+    Mô hình gateway-centric đặt toàn bộ sức nặng lên một giả định: <i>không tồn tại đường nào tới
+    service mà không qua gateway</i>. Một dòng <code>ports: ["8081:8081"]</code> thêm vào
+    <code>docker-compose.yml</code> "cho tiện debug" là đủ để phá vỡ giả định đó — đó chính là lý do
+    overlay debug được tách thành file riêng (<code>docker-compose.dev.yml</code>) kèm cảnh báo, thay
+    vì để lẫn trong file chính.
+  </div>
+
+  <h3>Các path công khai và lý do</h3>
+  <table>
+    <tr><th style="width:30%">Path</th><th>Vì sao công khai</th></tr>
+    <tr><td><code>/api/auth/**</code></td><td>Chưa đăng nhập thì chưa có token. Rate limit theo IP (5/s, burst 10) chống brute-force.</td></tr>
+    <tr><td><code>/.well-known/**</code></td><td>Chỉ chứa public key.</td></tr>
+    <tr><td><code>/webhooks/**</code></td><td>Cổng thanh toán không có JWT của ta. <b>Ranh giới tin cậy là CHỮ KÝ</b>, kiểm ở bank-adapter — không phải đường dẫn này.</td></tr>
+    <tr><td><code>/payments/return/**</code></td><td>Trình duyệt tới thẳng từ provider, không mang JWT. Chỉ ĐỌC trạng thái, vẫn chỉ tin chữ ký.</td></tr>
+    <tr><td><code>/v3/api-docs/**</code>, <code>/swagger-ui/**</code>, <code>/actuator/**</code></td><td>Tài liệu và health.</td></tr>
+  </table>
+  <p>
+    Gateway cũng <b>tắt</b> <code>discovery.locator</code>: khi bật, mọi service đăng ký Eureka tự
+    động có một đường vào qua <code>/{service-id}/**</code> — kể cả ledger-service, thứ là nguồn sự
+    thật về tiền và không có API công khai nào.
+  </p>
+</section>
+
+<!-- ============================================================ -->
+<section id="ops">
+  <h2><span class="num">10</span> Cấu hình, sinh khoá, guardrail CI</h2>
+
+  <h3>Biến môi trường</h3>
+  <table>
+    <tr><th style="width:28%">Biến</th><th style="width:16%">Service</th><th>Mặc định</th></tr>
+    <tr><td><code>JWT_PRIVATE_KEY</code></td><td>auth</td><td style="color:#b91c1c"><b>KHÔNG CÓ</b> — thiếu thì không khởi động được</td></tr>
+    <tr><td><code>JWT_PUBLIC_KEY</code></td><td>auth</td><td style="color:#b91c1c"><b>KHÔNG CÓ</b></td></tr>
+    <tr><td><code>JWT_ISSUER</code></td><td>auth + gateway</td><td><code>walletflow-auth</code> (định danh, không phải bí mật)</td></tr>
+    <tr><td><code>JWT_ACCESS_TTL_SECONDS</code></td><td>auth</td><td><code>900</code></td></tr>
+    <tr><td><code>JWT_REFRESH_TTL_DAYS</code></td><td>auth</td><td><code>30</code></td></tr>
+    <tr><td><code>JWKS_URI</code></td><td>gateway</td><td><code>http://auth-service/.well-known/jwks.json</code> (qua Eureka)</td></tr>
+    <tr><td><code>JWKS_REFRESH_MS</code></td><td>gateway</td><td><code>300000</code></td></tr>
+    <tr><td><code>AUTH_TENANT_ID</code></td><td>auth</td><td>tenant mặc định của giai đoạn một khách hàng</td></tr>
+  </table>
+
+  <h3>Sinh khoá cho máy dev</h3>
+<pre>cp .env.example .env
+./scripts/gen-keys.sh   <span class="c"># RSA 2048, PKCS#8 → base64 một dòng → .env (chmod 600)</span>
+
+set -a &amp;&amp; source .env &amp;&amp; set +a
+./mvnw -pl services/auth-service spring-boot:run -Dspring-boot.run.profiles=local</pre>
+  <p>
+    <code>JwtKeyProvider</code> chấp nhận cả base64 thuần lẫn PEM đầy đủ (nó tự bóc
+    <code>-----BEGIN…-----</code> và khoảng trắng) — dán nhầm dạng nào cũng chạy. Private key phải là
+    PKCS#8, public key phải là X.509/SPKI; sai định dạng thì thông báo lỗi nói rõ đang mong đợi gì.
+  </p>
+
+  <div class="warn">
+    <b>Đây là khoá DEV.</b> Môi trường thật phải sinh khoá riêng và giữ trong secret manager
+    (Vault / AWS Secrets Manager), không nằm trong file — roadmap §4.3.
+  </div>
+
+  <h3>Guardrail trong CI</h3>
+  <p>Dự án này <i>từng</i> commit secret JWT vào <code>application.yml</code> và <code>docker-compose.yml</code>. CI có hai lớp chặn việc đó quay lại:</p>
+  <ul class="tight">
+    <li><b>Secret scan</b> — job riêng, quét toàn repo.</li>
+    <li><b>Forbid default JWT keys</b> — grep <code>(JWT_PRIVATE_KEY|JWT_SECRET)\s*[:=]\s*[A-Za-z0-9+/]{16,}</code>; khớp là fail build.</li>
+  </ul>
+  <p>Job e2e tự sinh khoá tạm cho mỗi lần chạy (runner không có <code>.env</code>, và cũng không cần secret nào).</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="tests">
+  <h2><span class="num">11</span> Test chứng minh</h2>
+
+  <h3><code>AuthFlowIT</code> — @SpringBootTest + Testcontainers Postgres</h3>
+  <ul class="tight">
+    <li><i>"Access token ký RS256 và verify được bằng public key lấy từ <code>/.well-known/jwks.json</code>"</i> — khép kín vòng ký ↔ công bố ↔ verify.</li>
+    <li><i>"Refresh xoay vòng token cũ; dùng lại token đã thu hồi sẽ giết cả chuỗi"</i>.</li>
+    <li><i>"Đăng xuất thu hồi cả chuỗi token của phiên"</i>.</li>
+    <li><i>"Sai mật khẩu 5 lần thì khoá tài khoản — bộ đếm không bị rollback theo exception"</i> — chính là cái bẫy <code>REQUIRES_NEW</code>.</li>
+    <li><i>"Email unique THEO TENANT"</i>, <i>"email không phân biệt hoa thường"</i>, <i>"mật khẩu &lt; 12 ký tự bị từ chối"</i>.</li>
+  </ul>
+
+  <h3><code>JwtAuthenticationFilterTest</code> — gateway</h3>
+  <ul class="tight">
+    <li>Header định danh client tự gửi bị xoá trên path công khai — và riêng cho <code>/webhooks/**</code> lẫn <code>/payments/return/**</code>.</li>
+    <li>Không đi vòng được qua hai tiền tố công khai mới để vào path bảo vệ (400 ở bước 0, <i>kể cả khi có token hợp lệ</i>).</li>
+    <li>Tenant lấy từ claim <code>tid</code>, giá trị client gửi bị ghi đè; thiếu/sai <code>tid</code> → 401.</li>
+    <li>USER có token hợp lệ vẫn 403 ở <code>/api/v1/admin/**</code>, ở mọi biến thể hình dạng path; vai lạ và thiếu <code>role</code> đều 403 (fail-closed).</li>
+    <li>Hàng rào vai không chạm path thường — không khoá nhầm khách hàng.</li>
+  </ul>
+
+  <h3>Chạy</h3>
+<pre><span class="c"># auth-service, một IT (nhớ tắt gate JaCoCo khi chạy lẻ)</span>
+./mvnw -B -ntp "-Dmaven.compiler.proc=full" -pl services/auth-service verify \
+  -Dit.test=AuthFlowIT -Dtest=none -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true
+
+<span class="c"># gateway: đây là unit test (surefire), không cần Docker</span>
+./mvnw -B -ntp "-Dmaven.compiler.proc=full" -pl infrastructure/api-gateway test</pre>
+</section>
+
+<!-- ============================================================ -->
+<section id="gaps">
+  <h2><span class="num">12</span> Giới hạn hiện tại</h2>
+  <p>Những điều dưới đây là quan sát từ code hiện tại, không phải lỗi — nhưng đáng biết trước khi vận hành thật.</p>
+
+  <table>
+    <tr><th style="width:34%">Giới hạn</th><th>Hệ quả</th></tr>
+    <tr>
+      <td><b>JWKS chỉ công bố MỘT khoá.</b> <code>JwtKeyProvider</code> nạp đúng một cặp khoá từ env và <code>JwksController</code> trả về đúng một phần tử trong <code>keys[]</code>.</td>
+      <td>Khi xoay khoá, các access token đã phát bằng khoá cũ sẽ không verify được nữa (kid cũ biến mất khỏi JWKS) → 401 cho tới khi client refresh. Cửa sổ tối đa bằng TTL access token (15 phút). Muốn xoay thực sự không gián đoạn thì JWKS phải công bố <i>đồng thời</i> khoá cũ và khoá mới trong một giai đoạn chuyển tiếp — cấu trúc <code>Map&lt;kid, PublicKey&gt;</code> ở gateway đã sẵn sàng cho việc đó, phía phát hành thì chưa.</td>
+    </tr>
+    <tr>
+      <td><b>Private key nằm trong biến môi trường / <code>.env</code>.</b></td>
+      <td>Đủ cho dev. Môi trường thật cần secret manager — roadmap §4.3 còn mở.</td>
+    </tr>
+    <tr>
+      <td><b>Không kiểm claim <code>aud</code>.</b> Gateway chỉ <code>requireIssuer</code>.</td>
+      <td>Hiện chỉ có một bên phát hành và một bên tiêu thụ nên chưa thành vấn đề. Nếu sau này auth-service phát token cho nhiều đối tượng (ví dụ token máy-tới-máy cho đối tác), cần thêm audience để một token không dùng chéo được.</td>
+    </tr>
+    <tr>
+      <td><b>Access token không thu hồi được.</b></td>
+      <td>Đây là lựa chọn thiết kế, không phải thiếu sót — nhưng nghĩa là "khoá tài khoản" chỉ có hiệu lực hoàn toàn sau tối đa 15 phút. Mọi quyết định về rủi ro phải tính tới cửa sổ này.</td>
+    </tr>
+    <tr>
+      <td><b>Hằng số <code>tid</code> và tên header được lặp ở gateway.</b></td>
+      <td>Có chủ đích (gateway reactive không kéo common-lib/JPA), nhưng là một chỗ hai bên có thể lệch nhau mà compiler không phát hiện. Cả hai file đều có comment nhắc; test ở gateway là lưới an toàn thật sự.</td>
+    </tr>
+  </table>
+</section>
+
+<footer>
+  WalletFlow · tài liệu nội bộ · nguồn: ADR-009, <code>JwtKeyProvider</code>, <code>JwtService</code>,
+  <code>JwksController</code>, <code>JwksKeyLocator</code>, <code>JwtAuthenticationFilter</code>,
+  <code>RefreshTokenService</code>, <code>AuthService</code>.
+</footer>
+
+</div>
+</body>
+</html>
